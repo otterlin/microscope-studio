@@ -29,6 +29,14 @@
    - 自由設定拍攝間隔（秒/分/時）、總拍攝時長或目標張數、輸出 FPS，即時估算片長與濃縮倍率。
    - 支援影格壓印時間戳記與比例尺、內建預覽播放器與 `.webm` 縮時影片匯出。
 
+7. **ImageJ / Fiji 風格進階科學影像處理與分析**
+   - **LUT 偽色彩對應表**：內建 `Grayscale`、`Fire`、`Viridis`、`Cyan Hot`、`GFP`、`RFP`、`Spectrum` 與過曝/欠曝警示 `HiLo` 及動態色階圖例條。
+   - **Process 濾波增強管線**：支援可堆疊與復原的 8-bit 灰階、負片反轉、Enhance Contrast、直方圖等化、亮/暗背景扣除（平場校正）、Gaussian Blur、Median 中值降噪、Sharpen 銳化與 Sobel Find Edges。
+   - **Threshold 與 Analyze Particles**：即時灰階直方圖、一鍵 **Otsu / Triangle / Mean** 自動閾值、紅色疊加與黑白二值化預覽、**Binary Watershed 分水嶺拆分沾黏細胞**、依面積與圓度（Circularity）篩選並計算 Feret 直徑、長寬比、平均灰階與積分光密度（IntDen），支援完整 CSV 匯出。
+   - **Plot Profile 強度剖面圖**：拖曳任意線段即可即時繪製灰階或 RGB 沿線光強度分佈曲線並匯出數據。
+   - **Split Channels 色版分離**：單獨檢視 Red / Green / Blue 通道或切換四宮格同步比對。
+   - **Angle 三點夾角與區域光密度統計**：支援三點夾角度數量測，矩形/圓形/多邊形量測同步計算 Mean 與 IntDen。
+
 ## 本機執行方式
 
 若需離線使用，可下載專案後雙擊執行 `start.bat` 啟動本機伺服器於 `http://localhost:8080`。

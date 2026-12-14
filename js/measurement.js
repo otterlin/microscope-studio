@@ -28,7 +28,7 @@ window.MicroApp = window.MicroApp || {};
       return item;
     }
 
-    addRect(p1, p2) {
+    addRect(p1, p2, stats = null) {
       const x = Math.min(p1.x, p2.x);
       const y = Math.min(p1.y, p2.y);
       const w = Math.abs(p2.x - p1.x);
@@ -40,13 +40,14 @@ window.MicroApp = window.MicroApp || {};
         x, y, w, h,
         lengthPx: 2 * (w + h), // perimeter
         diagPx: Math.hypot(w, h),
-        areaPx: w * h
+        areaPx: w * h,
+        intensity: stats
       };
       this.items.push(item);
       return item;
     }
 
-    addCircle(center, edge) {
+    addCircle(center, edge, stats = null) {
       const r = Math.hypot(edge.x - center.x, edge.y - center.y);
       if (r < 2) return null;
       const item = {
@@ -57,13 +58,14 @@ window.MicroApp = window.MicroApp || {};
         r,
         diameterPx: r * 2,
         lengthPx: 2 * Math.PI * r, // circumference
-        areaPx: Math.PI * r * r
+        areaPx: Math.PI * r * r,
+        intensity: stats
       };
       this.items.push(item);
       return item;
     }
 
-    addPolygon(points) {
+    addPolygon(points, stats = null) {
       if (!points || points.length < 3) return null;
       let perimeter = 0;
       let area2 = 0;
@@ -81,7 +83,30 @@ window.MicroApp = window.MicroApp || {};
         type: 'polygon',
         points: points.map((p) => ({ ...p })),
         lengthPx: perimeter,
-        areaPx
+        areaPx,
+        intensity: stats
+      };
+      this.items.push(item);
+      return item;
+    }
+
+    addAngle(p1, vertex, p3) {
+      const v1x = p1.x - vertex.x, v1y = p1.y - vertex.y;
+      const v2x = p3.x - vertex.x, v2y = p3.y - vertex.y;
+      const l1 = Math.hypot(v1x, v1y);
+      const l2 = Math.hypot(v2x, v2y);
+      if (l1 < 3 || l2 < 3) return null;
+      const cosA = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+      const deg = (Math.acos(cosA) * 180) / Math.PI;
+      const item = {
+        id: this.nextId++,
+        type: 'angle',
+        p1: { ...p1 },
+        vertex: { ...vertex },
+        p3: { ...p3 },
+        angleDeg: deg,
+        lengthPx: l1 + l2,
+        areaPx: 0
       };
       this.items.push(item);
       return item;
@@ -102,6 +127,7 @@ window.MicroApp = window.MicroApp || {};
         case 'rect': return '矩形';
         case 'circle': return '圓形';
         case 'polygon': return '多邊形';
+        case 'angle': return '夾角';
         default: return type;
       }
     }
@@ -110,12 +136,16 @@ window.MicroApp = window.MicroApp || {};
       if (item.type === 'line') return item.lengthPx;
       if (item.type === 'circle') return item.diameterPx;
       if (item.type === 'rect') return item.diagPx;
+      if (item.type === 'angle') return item.lengthPx;
       // Equivalent diameter for polygon
       return 2 * Math.sqrt(item.areaPx / Math.PI);
     }
 
     describeItem(item, imgWidth) {
       const cal = this.calibration;
+      const intSuffix = item.intensity
+        ? ` ｜ Mean:${item.intensity.mean.toFixed(1)} IntDen:${Math.round(item.intensity.intDen).toLocaleString()}`
+        : '';
       if (item.type === 'line') {
         return {
           title: `#${item.id} 直線`,
@@ -123,24 +153,31 @@ window.MicroApp = window.MicroApp || {};
           detail: `長度: ${cal.formatLength(item.lengthPx, imgWidth)} (${item.lengthPx.toFixed(1)} px)`
         };
       }
+      if (item.type === 'angle') {
+        return {
+          title: `#${item.id} 夾角`,
+          primary: `${item.angleDeg.toFixed(1)}°`,
+          detail: `角度: ${item.angleDeg.toFixed(2)}°`
+        };
+      }
       if (item.type === 'rect') {
         return {
           title: `#${item.id} 矩形`,
           primary: `${cal.formatLength(item.w, imgWidth)} × ${cal.formatLength(item.h, imgWidth)}`,
-          detail: `寬×高: ${cal.formatLength(item.w, imgWidth)} × ${cal.formatLength(item.h, imgWidth)} ｜ 面積: ${cal.formatArea(item.areaPx, imgWidth)}`
+          detail: `面積: ${cal.formatArea(item.areaPx, imgWidth)}${intSuffix}`
         };
       }
       if (item.type === 'circle') {
         return {
           title: `#${item.id} 圓形`,
           primary: `Ø ${cal.formatLength(item.diameterPx, imgWidth)}`,
-          detail: `直徑: ${cal.formatLength(item.diameterPx, imgWidth)} ｜ 面積: ${cal.formatArea(item.areaPx, imgWidth)}`
+          detail: `面積: ${cal.formatArea(item.areaPx, imgWidth)}${intSuffix}`
         };
       }
       return {
         title: `#${item.id} 多邊形 (${item.points.length}點)`,
         primary: cal.formatArea(item.areaPx, imgWidth),
-        detail: `面積: ${cal.formatArea(item.areaPx, imgWidth)} ｜ 周長: ${cal.formatLength(item.lengthPx, imgWidth)}`
+        detail: `面積: ${cal.formatArea(item.areaPx, imgWidth)} ｜ 周長: ${cal.formatLength(item.lengthPx, imgWidth)}${intSuffix}`
       };
     }
 
@@ -163,7 +200,8 @@ window.MicroApp = window.MicroApp || {};
       const umPerPx = cal.getUmPerPx(imgWidth);
       const headers = [
         '編號', '類型', '主要數值', '長度/直徑/寬(px)', '高(px)',
-        '面積(px^2)', '校正比例(um/px)', '主要長度(um)', '面積(um^2)'
+        '面積(px^2)', '校正比例(um/px)', '主要長度(um)', '面積(um^2)',
+        '角度(deg)', '平均灰階(Mean)', '標準差(StdDev)', '積分光密度(IntDen)'
       ];
       const rows = [headers.join(',')];
 
@@ -172,8 +210,9 @@ window.MicroApp = window.MicroApp || {};
         const primaryPx = this.getPrimarySizePx(m);
         const wPx = m.type === 'rect' ? m.w : primaryPx;
         const hPx = m.type === 'rect' ? m.h : '';
-        const primaryUm = umPerPx ? (primaryPx * umPerPx).toFixed(3) : '';
+        const primaryUm = umPerPx && m.type !== 'angle' ? (primaryPx * umPerPx).toFixed(3) : '';
         const areaUm2 = umPerPx && m.areaPx ? (m.areaPx * umPerPx * umPerPx).toFixed(3) : '';
+        const int = m.intensity;
         rows.push([
           m.id,
           this.getTypeLabel(m.type),
@@ -183,7 +222,11 @@ window.MicroApp = window.MicroApp || {};
           m.areaPx ? m.areaPx.toFixed(2) : '',
           umPerPx ? umPerPx.toFixed(6) : '未校正',
           primaryUm,
-          areaUm2
+          areaUm2,
+          m.type === 'angle' ? m.angleDeg.toFixed(2) : '',
+          int ? int.mean.toFixed(2) : '',
+          int ? int.stdDev.toFixed(2) : '',
+          int ? Math.round(int.intDen) : ''
         ].join(','));
       }
       return '\uFEFF' + rows.join('\n');
@@ -368,6 +411,43 @@ window.MicroApp = window.MicroApp || {};
           const cx = sumX / m.points.length;
           const cy = sumY / m.points.length;
           this._drawLabel(ctx, `${tagPrefix}${cal.formatArea(areaPx, imgWidth)}`, cx, cy, undefined, undefined, zoom);
+        }
+      } else if (m.type === 'angle' && m.p1 && m.vertex) {
+        const p1 = m.p1, v = m.vertex, p3 = m.p3;
+        ctx.strokeStyle = isDraft ? '#fbbf24' : '#f59e0b';
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(v.x, v.y);
+        if (p3) ctx.lineTo(p3.x, p3.y);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#fff';
+        const pts = p3 ? [p1, v, p3] : [p1, v];
+        for (const pt of pts) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, dotR * 0.85, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        if (p3) {
+          const a1 = Math.atan2(p1.y - v.y, p1.x - v.x);
+          const a2 = Math.atan2(p3.y - v.y, p3.x - v.x);
+          let diff = a2 - a1;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const deg = Math.abs((diff * 180) / Math.PI);
+          const arcR = Math.min(34 / Math.sqrt(zoom), Math.hypot(p1.x - v.x, p1.y - v.y) * 0.4, Math.hypot(p3.x - v.x, p3.y - v.y) * 0.4);
+          if (arcR > 4) {
+            ctx.beginPath();
+            ctx.arc(v.x, v.y, arcR, a1, a1 + diff, diff < 0);
+            ctx.stroke();
+          }
+          const midA = a1 + diff / 2;
+          const lx = v.x + Math.cos(midA) * (arcR + 18 / Math.sqrt(zoom));
+          const ly = v.y + Math.sin(midA) * (arcR + 18 / Math.sqrt(zoom));
+          this._drawLabel(ctx, `${tagPrefix}${deg.toFixed(1)}°`, lx, ly, 'rgba(30, 18, 4, 0.9)', '#fcd34d', zoom);
         }
       }
 

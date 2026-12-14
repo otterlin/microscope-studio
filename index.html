@@ -140,6 +140,20 @@
             </svg>
             <span>多邊形</span>
           </button>
+          <button class="tool-btn" data-tool="angle" title="ImageJ 夾角量測（依序點三點） (A)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M19 19H5L17 5" />
+              <path d="M11 19a6 6 0 0 0-1.8-4.3" />
+            </svg>
+            <span>夾角</span>
+          </button>
+          <button class="tool-btn" data-tool="profile" title="ImageJ 強度剖面圖 Plot Profile (K)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 17l4-6 4 3 4-9 6 8" />
+              <path d="M3 21h18" />
+            </svg>
+            <span>強度剖面</span>
+          </button>
         </div>
 
         <div class="tool-group">
@@ -240,8 +254,9 @@
 
       <!-- Right Inspector Panel -->
       <aside class="inspector">
-        <nav class="tab-bar" role="tablist">
+        <nav class="tab-bar tab-bar-6" role="tablist">
           <button class="tab-btn active" data-tab="measure" role="tab">比例量測</button>
+          <button class="tab-btn" data-tab="imagej" role="tab">ImageJ</button>
           <button class="tab-btn" data-tab="count" role="tab">物體計數</button>
           <button class="tab-btn" data-tab="color" role="tab">色域面積</button>
           <button class="tab-btn" data-tab="timelapse" role="tab">縮時攝影</button>
@@ -322,6 +337,8 @@
                 <button class="chip-btn" data-tool-shortcut="rect">▭ 矩形面積</button>
                 <button class="chip-btn" data-tool-shortcut="circle">◯ 圓形直徑</button>
                 <button class="chip-btn" data-tool-shortcut="polygon">⬠ 多邊形</button>
+                <button class="chip-btn" data-tool-shortcut="angle">∠ 三點夾角</button>
+                <button class="chip-btn" data-tool-shortcut="profile">📈 強度剖面</button>
               </div>
 
               <div id="measureStats" class="stats-grid hidden">
@@ -341,6 +358,269 @@
 
               <div id="measurementList" class="list-container">
                 <div class="list-empty">尚無量測紀錄，請選擇左側量測工具在畫面上拖曳繪製。</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB ImageJ: Fiji / ImageJ Scientific Toolbox -->
+          <section id="panel-imagej" class="tab-panel">
+            <div class="subtab-bar">
+              <button class="subtab-btn active" data-ij-sub="process">濾波 / LUT</button>
+              <button class="subtab-btn" data-ij-sub="particles">閾值 / 粒子</button>
+              <button class="subtab-btn" data-ij-sub="profile">強度剖面</button>
+              <button class="subtab-btn" data-ij-sub="channels">RGB 色版</button>
+            </div>
+
+            <!-- Sub-panel A: Process / Filters / LUT -->
+            <div id="ij-sub-process" class="ij-subpanel active">
+              <div class="card">
+                <div class="card-header">
+                  <h3>Image → Lookup Tables (偽色彩 LUT)</h3>
+                  <button id="btnIjResetAll" class="btn btn-xs btn-danger-ghost">全部還原</button>
+                </div>
+
+                <div class="form-row">
+                  <label for="ijLutSelect">科學色階 LUT</label>
+                  <select id="ijLutSelect" class="select-input select-sm">
+                    <option value="none" selected>None (原始全彩)</option>
+                    <option value="gray">8-bit Grayscale (灰階)</option>
+                    <option value="fire">Fire (火焰熱圖)</option>
+                    <option value="viridis">Viridis (科學色圖)</option>
+                    <option value="cyan">Cyan Hot (青藍螢光)</option>
+                    <option value="gfp">Green / GFP (綠色螢光)</option>
+                    <option value="rfp">Red / RFP (紅色螢光)</option>
+                    <option value="spectrum">Spectrum (光譜彩虹)</option>
+                    <option value="hilo">HiLo (過曝紅 / 欠曝藍警示)</option>
+                  </select>
+                </div>
+
+                <label class="checkbox-label">
+                  <input type="checkbox" id="chkIjLutBar" checked />
+                  <span>畫面顯示色階圖例條 (Calibration Bar)</span>
+                </label>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h3>Process → 影像濾波與增強管線</h3>
+                  <div class="inline-group">
+                    <button id="btnIjUndoFilter" class="btn btn-xs btn-ghost" title="復原上一個濾波步驟">↶ 復原</button>
+                    <button id="btnIjClearFilters" class="btn btn-xs btn-danger-ghost">清空</button>
+                  </div>
+                </div>
+                <p class="help-text">仿照 ImageJ Process 選單，可依序疊加背景扣除、降噪、對比增強與邊緣偵測（即時作用於畫面）。</p>
+
+                <div class="quick-tools-grid">
+                  <button class="chip-btn" data-ij-filter="grayscale">8-bit 灰階</button>
+                  <button class="chip-btn" data-ij-filter="invert">Invert 負片反轉</button>
+                  <button class="chip-btn" data-ij-filter="autocontrast">Enhance Contrast</button>
+                  <button class="chip-btn" data-ij-filter="histeq">直方圖等化</button>
+                  <button class="chip-btn" data-ij-filter="subbg_light">扣除亮背景 (平場)</button>
+                  <button class="chip-btn" data-ij-filter="subbg_dark">扣除暗背景 (螢光)</button>
+                  <button class="chip-btn" data-ij-filter="gaussian">Gaussian Blur 模糊</button>
+                  <button class="chip-btn" data-ij-filter="median">Median 中值降噪</button>
+                  <button class="chip-btn" data-ij-filter="sharpen">Sharpen 邊緣銳化</button>
+                  <button class="chip-btn" data-ij-filter="edges">Find Edges Sobel</button>
+                </div>
+
+                <div class="form-row">
+                  <label for="ijBgRadius">背景扣除半徑 (px)</label>
+                  <input id="ijBgRadius" type="number" min="10" max="120" value="35" class="text-input input-xs" />
+                </div>
+
+                <div id="ijFilterPipeline" class="pipeline-chips">
+                  <span class="swatch-empty">尚未套用濾波步驟（原圖顯示）</span>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h3>Analyze → Histogram (即時灰階直方圖)</h3>
+                  <button id="btnIjRefreshHist" class="btn btn-xs btn-secondary">更新</button>
+                </div>
+                <canvas id="ijHistCanvas" width="330" height="92" class="chart-canvas"></canvas>
+                <div class="stats-grid">
+                  <div class="stat-box"><span>Mean 平均</span><strong id="ijHistMean">—</strong></div>
+                  <div class="stat-box"><span>StdDev 標準差</span><strong id="ijHistStd">—</strong></div>
+                  <div class="stat-box"><span>Min / Max</span><strong id="ijHistMinMax">—</strong></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-panel B: Threshold & Analyze Particles -->
+            <div id="ij-sub-particles" class="ij-subpanel">
+              <div class="card">
+                <div class="card-header">
+                  <h3>Image → Adjust → Threshold</h3>
+                  <label class="switch" title="啟用即時閾值預覽">
+                    <input type="checkbox" id="chkIjThreshPreview" />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <canvas id="ijThreshHistCanvas" width="330" height="78" class="chart-canvas"></canvas>
+
+                <div class="btn-row">
+                  <button id="btnIjAutoOtsu" class="btn btn-xs btn-primary full">Otsu 自動閾值</button>
+                  <button id="btnIjAutoTriangle" class="btn btn-xs btn-secondary full">Triangle</button>
+                  <button id="btnIjAutoMean" class="btn btn-xs btn-secondary full">Mean</button>
+                </div>
+
+                <div class="slider-group">
+                  <div class="slider-header">
+                    <label for="ijThreshMin">下限 Min</label>
+                    <span id="ijThreshMinVal">0</span>
+                  </div>
+                  <input id="ijThreshMin" type="range" min="0" max="255" value="0" />
+                </div>
+
+                <div class="slider-group">
+                  <div class="slider-header">
+                    <label for="ijThreshMax">上限 Max</label>
+                    <span id="ijThreshMaxVal">145</span>
+                  </div>
+                  <input id="ijThreshMax" type="range" min="0" max="255" value="145" />
+                </div>
+
+                <div class="form-grid-2">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="chkIjDarkObj" checked />
+                    <span>暗物體 / 亮背景</span>
+                  </label>
+                  <select id="ijThreshStyle" class="select-input select-sm">
+                    <option value="red" selected>ImageJ 紅色疊加</option>
+                    <option value="bw">B&amp;W 黑白二值化</option>
+                  </select>
+                </div>
+
+                <div class="metric-strip">
+                  <div class="metric-item">
+                    <span class="metric-label">閾值選取比例 (% Area)</span>
+                    <strong id="ijThreshPct" class="metric-val">0.00%</strong>
+                  </div>
+                  <div class="metric-item">
+                    <span class="metric-label">實際面積</span>
+                    <strong id="ijThreshArea" class="metric-val">—</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h3>Analyze → Analyze Particles</h3>
+                  <button id="btnIjExportParticles" class="btn btn-xs btn-secondary">匯出 CSV</button>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="form-field">
+                    <label>最小面積 (px²)</label>
+                    <input id="ijPartMinArea" type="number" min="4" value="60" class="text-input" />
+                  </div>
+                  <div class="form-field">
+                    <label>最大面積 (px²)</label>
+                    <input id="ijPartMaxArea" type="number" min="20" value="250000" class="text-input" />
+                  </div>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="form-field">
+                    <label>最小圓度 (0–1)</label>
+                    <input id="ijPartMinCirc" type="number" min="0" max="1" step="0.05" value="0.25" class="text-input" />
+                  </div>
+                  <div class="form-field">
+                    <label>最大圓度 (0–1)</label>
+                    <input id="ijPartMaxCirc" type="number" min="0" max="1" step="0.05" value="1.00" class="text-input" />
+                  </div>
+                </div>
+
+                <div class="check-row">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="chkIjWatershed" checked />
+                    <span>Process → Binary → Watershed (自動拆分沾黏細胞)</span>
+                  </label>
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="chkIjExcludeEdges" checked />
+                    <span>Exclude on Edges (排除觸及畫面邊緣粒子)</span>
+                  </label>
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="chkIjShowOutlines" checked />
+                    <span>於畫面顯示粒子輪廓框與編號</span>
+                  </label>
+                </div>
+
+                <div class="btn-row">
+                  <button id="btnIjRunParticles" class="btn btn-sm btn-emerald full">執行 Analyze Particles</button>
+                  <button id="btnIjClearParticles" class="btn btn-sm btn-danger-ghost">清除</button>
+                </div>
+
+                <div class="big-stat-banner">
+                  <div class="big-stat-main">
+                    <span class="big-stat-label">符合條件粒子數</span>
+                    <strong id="ijPartCount" class="big-stat-num">0</strong>
+                    <span class="big-stat-unit">個</span>
+                  </div>
+                  <div class="big-stat-sub">
+                    <div>平均面積：<strong id="ijPartAvgArea">—</strong> ｜ 平均圓度：<strong id="ijPartAvgCirc">—</strong></div>
+                    <div>總面積佔比：<strong id="ijPartTotalPct">—</strong> ｜ 平均 Feret 直徑：<strong id="ijPartAvgFeret">—</strong></div>
+                  </div>
+                </div>
+
+                <div id="ijParticleList" class="list-container list-compact">
+                  <div class="list-empty">先調整上方 Threshold（或按 Otsu 自動閾值），再點「執行 Analyze Particles」。</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-panel C: Plot Profile -->
+            <div id="ij-sub-profile" class="ij-subpanel">
+              <div class="card">
+                <div class="card-header">
+                  <h3>Analyze → Plot Profile (強度剖面圖)</h3>
+                  <button id="btnIjPickProfile" class="btn btn-xs btn-primary">畫剖面線</button>
+                </div>
+                <p class="help-text">在畫面上拉一條線段，即時量測沿線的灰階或 RGB 光強度分佈（如量測細胞膜厚度、條紋間距、螢光強度峰值）。</p>
+
+                <canvas id="ijProfileCanvas" width="330" height="165" class="chart-canvas"></canvas>
+
+                <div class="form-row">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="chkIjProfileRgb" />
+                    <span>顯示 R / G / B 分色曲線</span>
+                  </label>
+                  <button id="btnIjExportProfile" class="btn btn-xs btn-secondary">匯出數據 CSV</button>
+                </div>
+
+                <div class="stats-grid">
+                  <div class="stat-box"><span>線段長度</span><strong id="ijProfLen">—</strong></div>
+                  <div class="stat-box"><span>平均強度</span><strong id="ijProfMean">—</strong></div>
+                  <div class="stat-box"><span>最小 / 最大</span><strong id="ijProfMinMax">—</strong></div>
+                </div>
+
+                <button id="btnIjClearProfile" class="btn btn-xs btn-danger-ghost">清除剖面線</button>
+              </div>
+            </div>
+
+            <!-- Sub-panel D: RGB Split Channels -->
+            <div id="ij-sub-channels" class="ij-subpanel">
+              <div class="card">
+                <div class="card-header">
+                  <h3>Image → Color → Split Channels</h3>
+                </div>
+                <p class="help-text">獨立檢視 Red / Green / Blue 單一螢光或染色通道，或切換為四宮格同步比對。</p>
+
+                <div class="channel-grid">
+                  <button class="chip-btn active" data-ij-channel="composite">Composite 合成</button>
+                  <button class="chip-btn" data-ij-channel="quad">⊞ 四宮格比對</button>
+                  <button class="chip-btn ch-red" data-ij-channel="red">● Red 紅通道</button>
+                  <button class="chip-btn ch-green" data-ij-channel="green">● Green 綠通道</button>
+                  <button class="chip-btn ch-blue" data-ij-channel="blue">● Blue 藍通道</button>
+                </div>
+
+                <div class="stats-grid">
+                  <div class="stat-box"><span style="color:#fca5a5">R 平均強度</span><strong id="ijChMeanR">—</strong></div>
+                  <div class="stat-box"><span style="color:#86efac">G 平均強度</span><strong id="ijChMeanG">—</strong></div>
+                  <div class="stat-box"><span style="color:#93c5fd">B 平均強度</span><strong id="ijChMeanB">—</strong></div>
+                </div>
               </div>
             </div>
           </section>
@@ -814,6 +1094,7 @@
   <!-- Scripts (no ES module CORS restrictions, works on both localhost and file://) -->
   <script src="js/calibration.js"></script>
   <script src="js/simulator.js"></script>
+  <script src="js/imagej.js"></script>
   <script src="js/measurement.js"></script>
   <script src="js/vision.js"></script>
   <script src="js/timelapse.js"></script>

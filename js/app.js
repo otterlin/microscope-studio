@@ -4,15 +4,30 @@
 window.MicroApp = window.MicroApp || {};
 
 (function (App) {
-  const { CalibrationManager, MicroscopeSimulator, MeasurementManager, Vision, TimeLapseManager } = App;
+  const { CalibrationManager, MicroscopeSimulator, MeasurementManager, Vision, TimeLapseManager, ImageJ } = App;
+
+  const FILTER_LABELS = {
+    grayscale: '8-bit 灰階',
+    invert: 'Invert 負片',
+    autocontrast: 'Enhance Contrast',
+    histeq: '直方圖等化',
+    subbg_light: '扣除亮背景',
+    subbg_dark: '扣除暗背景',
+    gaussian: 'Gaussian Blur',
+    median: 'Median 降噪',
+    sharpen: 'Sharpen 銳化',
+    edges: 'Find Edges'
+  };
 
   const TOOL_HINTS = {
     pan: '拖曳可平移畫面，滾輪可局部放大檢視。',
     calibrate: '【比例尺校正】在載物台測微尺的已知刻度間拖曳拉線，再於右側輸入實際長度並套用。',
     line: '【直線量測】按住滑鼠左鍵拖曳兩點以測量物體長度。',
-    rect: '【矩形量測】按住左鍵拖曳繪製矩形，計算寬高與面積。',
-    circle: '【圓形量測】由圓心向外拖曳，計算直徑、周長與面積。',
+    rect: '【矩形量測】按住左鍵拖曳繪製矩形，計算寬高、面積與區域光密度。',
+    circle: '【圓形量測】由圓心向外拖曳，計算直徑、周長、面積與區域光密度。',
     polygon: '【多邊形量測】依序點擊輪廓頂點，雙擊左鍵或點回起點以閉合計算面積（Esc 取消）。',
+    angle: '【ImageJ 夾角量測】依序點擊「起點 → 頂點 → 終點」三點量測夾角度數（Esc 取消）。',
+    profile: '【ImageJ 強度剖面】按住左鍵拖曳畫出剖面線，於 ImageJ 面板檢視灰階 / RGB 強度曲線。',
     template: '【框選計數】拖曳框選一個目標物體自動偵測相似物體；Alt+左鍵可手動補點，右鍵點框可刪除。',
     eyedropper: '【吸管取色】點擊畫面上的目標顏色以計算其面積比例。',
     roi: '【ROI 區域】在畫面上拖曳框選限定分析區域。'
@@ -33,6 +48,8 @@ window.MicroApp = window.MicroApp || {};
       this.frozenCanvas = document.createElement('canvas');
 
       // Working offscreen canvases (native image dimensions)
+      this.rawBufferCanvas = document.createElement('canvas');
+      this.rawBufferCtx = this.rawBufferCanvas.getContext('2d');
       this.sourceCanvas = document.createElement('canvas');
       this.sourceCtx = this.sourceCanvas.getContext('2d', { willReadFrequently: true });
       this.colorMaskCanvas = document.createElement('canvas');
@@ -68,9 +85,31 @@ window.MicroApp = window.MicroApp || {};
       this.panStartScreen = null;
       this.panOrigin = null;
       this.polyPoints = [];
+      this.anglePoints = [];
       this.calLine = null; // { p1, p2 }
       this.cursorImg = null;
       this.cursorScreen = null;
+
+      // ImageJ Scientific Processing State
+      this.ij = {
+        lut: 'none',
+        showLutBar: true,
+        channelMode: 'composite',
+        filters: [],
+        threshPreview: false,
+        threshMin: 0,
+        threshMax: 145,
+        threshStyle: 'red',
+        threshPct: 0,
+        threshCount: 0,
+        threshOverlayCanvas: document.createElement('canvas'),
+        particles: [],
+        profileLine: null, // { p1, p2 }
+        profileData: null,
+        lastHist: null,
+        dirty: true,
+        lastLiveRefreshAt: 0
+      };
 
       // Analysis state: Similar Object Counting
       this.templateBox = null; // { x, y, w, h }
@@ -284,6 +323,60 @@ window.MicroApp = window.MicroApp || {};
         imgSaturationVal: $('imgSaturationVal'),
         chkShowLoupe: $('chkShowLoupe'),
         chkSnapshotOverlays: $('chkSnapshotOverlays'),
+
+        // ImageJ Controls
+        btnIjResetAll: $('btnIjResetAll'),
+        ijLutSelect: $('ijLutSelect'),
+        chkIjLutBar: $('chkIjLutBar'),
+        btnIjUndoFilter: $('btnIjUndoFilter'),
+        btnIjClearFilters: $('btnIjClearFilters'),
+        ijBgRadius: $('ijBgRadius'),
+        ijFilterPipeline: $('ijFilterPipeline'),
+        btnIjRefreshHist: $('btnIjRefreshHist'),
+        ijHistCanvas: $('ijHistCanvas'),
+        ijHistMean: $('ijHistMean'),
+        ijHistStd: $('ijHistStd'),
+        ijHistMinMax: $('ijHistMinMax'),
+        chkIjThreshPreview: $('chkIjThreshPreview'),
+        ijThreshHistCanvas: $('ijThreshHistCanvas'),
+        btnIjAutoOtsu: $('btnIjAutoOtsu'),
+        btnIjAutoTriangle: $('btnIjAutoTriangle'),
+        btnIjAutoMean: $('btnIjAutoMean'),
+        ijThreshMin: $('ijThreshMin'),
+        ijThreshMinVal: $('ijThreshMinVal'),
+        ijThreshMax: $('ijThreshMax'),
+        ijThreshMaxVal: $('ijThreshMaxVal'),
+        chkIjDarkObj: $('chkIjDarkObj'),
+        ijThreshStyle: $('ijThreshStyle'),
+        ijThreshPct: $('ijThreshPct'),
+        ijThreshArea: $('ijThreshArea'),
+        btnIjExportParticles: $('btnIjExportParticles'),
+        ijPartMinArea: $('ijPartMinArea'),
+        ijPartMaxArea: $('ijPartMaxArea'),
+        ijPartMinCirc: $('ijPartMinCirc'),
+        ijPartMaxCirc: $('ijPartMaxCirc'),
+        chkIjWatershed: $('chkIjWatershed'),
+        chkIjExcludeEdges: $('chkIjExcludeEdges'),
+        chkIjShowOutlines: $('chkIjShowOutlines'),
+        btnIjRunParticles: $('btnIjRunParticles'),
+        btnIjClearParticles: $('btnIjClearParticles'),
+        ijPartCount: $('ijPartCount'),
+        ijPartAvgArea: $('ijPartAvgArea'),
+        ijPartAvgCirc: $('ijPartAvgCirc'),
+        ijPartTotalPct: $('ijPartTotalPct'),
+        ijPartAvgFeret: $('ijPartAvgFeret'),
+        ijParticleList: $('ijParticleList'),
+        btnIjPickProfile: $('btnIjPickProfile'),
+        ijProfileCanvas: $('ijProfileCanvas'),
+        chkIjProfileRgb: $('chkIjProfileRgb'),
+        btnIjExportProfile: $('btnIjExportProfile'),
+        ijProfLen: $('ijProfLen'),
+        ijProfMean: $('ijProfMean'),
+        ijProfMinMax: $('ijProfMinMax'),
+        btnIjClearProfile: $('btnIjClearProfile'),
+        ijChMeanR: $('ijChMeanR'),
+        ijChMeanG: $('ijChMeanG'),
+        ijChMeanB: $('ijChMeanB'),
 
         toastContainer: $('toastContainer')
       };
@@ -521,17 +614,140 @@ window.MicroApp = window.MicroApp || {};
         a.click();
       });
 
+      // ImageJ Sub-tabs & Scientific Controls
+      document.querySelectorAll('.subtab-btn[data-ij-sub]').forEach((btn) => {
+        btn.addEventListener('click', () => this.setIjSubTab(btn.dataset.ijSub));
+      });
+      d.ijLutSelect.addEventListener('change', () => {
+        this.ij.lut = d.ijLutSelect.value;
+        this.ij.dirty = true;
+        this._refreshStaticPipeline();
+      });
+      d.chkIjLutBar.addEventListener('change', () => { this.ij.showLutBar = d.chkIjLutBar.checked; });
+
+      document.querySelectorAll('[data-ij-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.ij.filters.push(btn.dataset.ijFilter);
+          this.ij.dirty = true;
+          this._renderIjFilterChips();
+          this._refreshStaticPipeline();
+          this.toast(`已加入 ImageJ 處理：${FILTER_LABELS[btn.dataset.ijFilter] || btn.dataset.ijFilter}`);
+        });
+      });
+      d.ijBgRadius.addEventListener('change', () => {
+        this.ij.dirty = true;
+        this._refreshStaticPipeline();
+      });
+      d.btnIjUndoFilter.addEventListener('click', () => {
+        if (!this.ij.filters.length) return;
+        this.ij.filters.pop();
+        this.ij.dirty = true;
+        this._renderIjFilterChips();
+        this._refreshStaticPipeline();
+      });
+      d.btnIjClearFilters.addEventListener('click', () => {
+        this.ij.filters = [];
+        this.ij.dirty = true;
+        this._renderIjFilterChips();
+        this._refreshStaticPipeline();
+      });
+      d.btnIjResetAll.addEventListener('click', () => {
+        this.ij.filters = [];
+        this.ij.lut = 'none';
+        this.ij.channelMode = 'composite';
+        this.ij.threshPreview = false;
+        this.ij.particles = [];
+        d.ijLutSelect.value = 'none';
+        d.chkIjThreshPreview.checked = false;
+        document.querySelectorAll('[data-ij-channel]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.ijChannel === 'composite');
+        });
+        this.ij.dirty = true;
+        this._renderIjFilterChips();
+        this._renderIjParticles();
+        this._refreshStaticPipeline();
+        this.toast('已還原全部 ImageJ 濾波、LUT 與通道設定');
+      });
+      d.btnIjRefreshHist.addEventListener('click', () => this.refreshIjHistogram());
+
+      // ImageJ Threshold & Analyze Particles
+      const updateThresh = () => {
+        let lo = Number(d.ijThreshMin.value);
+        let hi = Number(d.ijThreshMax.value);
+        if (lo > hi) { hi = lo; d.ijThreshMax.value = hi; }
+        this.ij.threshMin = lo;
+        this.ij.threshMax = hi;
+        d.ijThreshMinVal.textContent = lo;
+        d.ijThreshMaxVal.textContent = hi;
+        this.ij.threshStyle = d.ijThreshStyle.value;
+        this.refreshIjThreshold();
+      };
+      d.chkIjThreshPreview.addEventListener('change', () => {
+        this.ij.threshPreview = d.chkIjThreshPreview.checked;
+        if (this.ij.threshPreview) this.refreshIjThreshold();
+      });
+      d.ijThreshMin.addEventListener('input', updateThresh);
+      d.ijThreshMax.addEventListener('input', updateThresh);
+      d.ijThreshStyle.addEventListener('change', updateThresh);
+
+      const runAutoThresh = (method) => {
+        if (this.sourceMode === 'none') return this.toast('請先載入影像或連接顯微鏡', 'error');
+        const imgData = this.sourceCtx.getImageData(0, 0, this.imgW, this.imgH);
+        const res = ImageJ.computeAutoThreshold(imgData, method, d.chkIjDarkObj.checked);
+        d.ijThreshMin.value = res.min;
+        d.ijThreshMax.value = res.max;
+        d.chkIjThreshPreview.checked = true;
+        this.ij.threshPreview = true;
+        updateThresh();
+        this.toast(`ImageJ ${method.toUpperCase()} 自動閾值：${res.min} ~ ${res.max} (門檻 ${res.threshold})`, 'success');
+      };
+      d.btnIjAutoOtsu.addEventListener('click', () => runAutoThresh('otsu'));
+      d.btnIjAutoTriangle.addEventListener('click', () => runAutoThresh('triangle'));
+      d.btnIjAutoMean.addEventListener('click', () => runAutoThresh('mean'));
+
+      d.btnIjRunParticles.addEventListener('click', () => this.runIjAnalyzeParticles());
+      d.btnIjClearParticles.addEventListener('click', () => {
+        this.ij.particles = [];
+        this._renderIjParticles();
+      });
+      d.btnIjExportParticles.addEventListener('click', () => this._exportIjParticlesCSV());
+
+      // ImageJ Plot Profile
+      d.btnIjPickProfile.addEventListener('click', () => this.setTool('profile'));
+      d.chkIjProfileRgb.addEventListener('change', () => this.refreshIjProfile());
+      d.btnIjClearProfile.addEventListener('click', () => {
+        this.ij.profileLine = null;
+        this.ij.profileData = null;
+        this.refreshIjProfile();
+      });
+      d.btnIjExportProfile.addEventListener('click', () => this._exportIjProfileCSV());
+
+      // ImageJ Split Channels
+      document.querySelectorAll('[data-ij-channel]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.ij.channelMode = btn.dataset.ijChannel;
+          document.querySelectorAll('[data-ij-channel]').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+          });
+          this.ij.dirty = true;
+          this._refreshStaticPipeline();
+        });
+      });
+
       // Image & Optics Settings
       d.btnFlipX.addEventListener('click', () => {
         this.opt.flipX = !this.opt.flipX;
         d.btnFlipX.classList.toggle('active', this.opt.flipX);
+        this.ij.dirty = true;
       });
       d.btnFlipY.addEventListener('click', () => {
         this.opt.flipY = !this.opt.flipY;
         d.btnFlipY.classList.toggle('active', this.opt.flipY);
+        this.ij.dirty = true;
       });
       d.btnRotate90.addEventListener('click', () => {
         this.opt.rotation = (this.opt.rotation + 90) % 360;
+        this.ij.dirty = true;
         this.needsFit = true;
       });
       d.btnToggleGrid.addEventListener('click', () => {
@@ -542,6 +758,7 @@ window.MicroApp = window.MicroApp || {};
         el.addEventListener('input', () => {
           this.opt[key] = Number(el.value);
           valEl.textContent = `${el.value}%`;
+          this.ij.dirty = true;
         });
       };
       bindOptSlider(d.imgBrightness, d.imgBrightnessVal, 'brightness');
@@ -561,6 +778,7 @@ window.MicroApp = window.MicroApp || {};
         d.imgBrightness.value = 100; d.imgBrightnessVal.textContent = '100%';
         d.imgContrast.value = 100; d.imgContrastVal.textContent = '100%';
         d.imgSaturation.value = 100; d.imgSaturationVal.textContent = '100%';
+        this.ij.dirty = true;
         this.needsFit = true;
       });
     }
@@ -723,9 +941,11 @@ window.MicroApp = window.MicroApp || {};
       if (this.sourceMode !== 'camera' && this.sourceMode !== 'demo') return;
       this.isFrozen = !this.isFrozen;
       if (this.isFrozen) {
-        this.frozenCanvas.width = this.sourceCanvas.width;
-        this.frozenCanvas.height = this.sourceCanvas.height;
-        this.frozenCanvas.getContext('2d').drawImage(this.sourceCanvas, 0, 0);
+        const src = this.rawBufferCanvas.width ? this.rawBufferCanvas : this.sourceCanvas;
+        this.frozenCanvas.width = src.width;
+        this.frozenCanvas.height = src.height;
+        this.frozenCanvas.getContext('2d').drawImage(src, 0, 0);
+        this.ij.dirty = true;
         this.dom.btnFreeze.textContent = '繼續即時';
         this.dom.btnFreeze.classList.add('btn-primary');
         this.dom.btnFreeze.classList.remove('btn-secondary');
@@ -757,8 +977,13 @@ window.MicroApp = window.MicroApp || {};
     }
 
     _recomputeAfterSourceChange() {
+      this.ij.dirty = true;
+      this._syncSourceBuffer(0);
       if (this.colorSwatches.length > 0) this.runColorAnalysis();
       if (this.templateBox) this.runObjectDetection();
+      this.refreshIjHistogram();
+      if (this.ij.threshPreview) this.refreshIjThreshold();
+      if (this.ij.profileLine) this.refreshIjProfile();
     }
 
     // ------------------------------------------------------------------------
@@ -767,6 +992,7 @@ window.MicroApp = window.MicroApp || {};
     setTool(tool) {
       this.activeTool = tool;
       this.polyPoints = [];
+      this.anglePoints = [];
       this.isDragging = false;
       this.dragStartImg = null;
       this.dragCurrImg = null;
@@ -782,8 +1008,11 @@ window.MicroApp = window.MicroApp || {};
       this.dom.toolHint.textContent = TOOL_HINTS[tool] || '';
 
       // Auto switch inspector tab for convenience
-      if (['calibrate', 'line', 'rect', 'circle', 'polygon'].includes(tool)) {
+      if (['calibrate', 'line', 'rect', 'circle', 'polygon', 'angle'].includes(tool)) {
         this.setTab('measure');
+      } else if (tool === 'profile') {
+        this.setTab('imagej');
+        this.setIjSubTab('profile');
       } else if (tool === 'template') {
         this.setTab('count');
       } else if (tool === 'eyedropper') {
@@ -798,6 +1027,24 @@ window.MicroApp = window.MicroApp || {};
       document.querySelectorAll('.tab-panel').forEach((p) => {
         p.classList.toggle('active', p.id === `panel-${tab}`);
       });
+      if (tab === 'imagej' && this.sourceMode !== 'none') {
+        this.refreshIjHistogram();
+        if (this.ij.profileLine) this.refreshIjProfile();
+      }
+    }
+
+    setIjSubTab(sub) {
+      document.querySelectorAll('.subtab-btn[data-ij-sub]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.ijSub === sub);
+      });
+      document.querySelectorAll('.ij-subpanel').forEach((p) => {
+        p.classList.toggle('active', p.id === `ij-sub-${sub}`);
+      });
+      if (this.sourceMode !== 'none') {
+        if (sub === 'process' || sub === 'channels') this.refreshIjHistogram();
+        else if (sub === 'particles') this.refreshIjThreshold();
+        else if (sub === 'profile') this.refreshIjProfile();
+      }
     }
 
     // ------------------------------------------------------------------------
@@ -917,6 +1164,19 @@ window.MicroApp = window.MicroApp || {};
         return;
       }
 
+      // Angle tool (3 clicks: p1 -> vertex -> p3)
+      if (this.activeTool === 'angle') {
+        this.anglePoints.push(clamped);
+        if (this.anglePoints.length === 3) {
+          const [p1, v, p3] = this.anglePoints;
+          if (this.measurements.addAngle(p1, v, p3)) {
+            this._renderMeasurementList();
+          }
+          this.anglePoints = [];
+        }
+        return;
+      }
+
       // Polygon click-to-add-vertex
       if (this.activeTool === 'polygon') {
         // Close if clicking near first vertex with >= 3 points
@@ -1011,9 +1271,28 @@ window.MicroApp = window.MicroApp || {};
       } else if (this.activeTool === 'line') {
         if (this.measurements.addLine(p1, p2)) this._renderMeasurementList();
       } else if (this.activeTool === 'rect') {
-        if (this.measurements.addRect(p1, p2)) this._renderMeasurementList();
+        const draftRect = {
+          type: 'rect',
+          x: Math.min(p1.x, p2.x), y: Math.min(p1.y, p2.y),
+          w: Math.abs(p2.x - p1.x), h: Math.abs(p2.y - p1.y)
+        };
+        const stats = draftRect.w >= 3 && draftRect.h >= 3
+          ? ImageJ.computeRegionStats(this.sourceCtx.getImageData(0, 0, this.imgW, this.imgH), draftRect)
+          : null;
+        if (this.measurements.addRect(p1, p2, stats)) this._renderMeasurementList();
       } else if (this.activeTool === 'circle') {
-        if (this.measurements.addCircle(p1, p2)) this._renderMeasurementList();
+        const r = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const stats = r >= 2
+          ? ImageJ.computeRegionStats(this.sourceCtx.getImageData(0, 0, this.imgW, this.imgH), { type: 'circle', cx: p1.x, cy: p1.y, r })
+          : null;
+        if (this.measurements.addCircle(p1, p2, stats)) this._renderMeasurementList();
+      } else if (this.activeTool === 'profile') {
+        if (Math.hypot(p2.x - p1.x, p2.y - p1.y) >= 4) {
+          this.ij.profileLine = { p1, p2 };
+          this.setTab('imagej');
+          this.setIjSubTab('profile');
+          this.refreshIjProfile();
+        }
       } else if (this.activeTool === 'template') {
         const box = {
           x: Math.min(p1.x, p2.x),
@@ -1080,10 +1359,13 @@ window.MicroApp = window.MicroApp || {};
       else if (k === 'r') this.setTool('rect');
       else if (k === 'o') this.setTool('circle');
       else if (k === 'p') this.setTool('polygon');
+      else if (k === 'a') this.setTool('angle');
+      else if (k === 'k') this.setTool('profile');
       else if (k === 't') this.setTool('template');
       else if (k === 'i') this.setTool('eyedropper');
       else if (k === 'escape') {
         this.polyPoints = [];
+        this.anglePoints = [];
         this.isDragging = false;
         this.calLine = null;
       } else if (k === '=' || k === '+') this._zoomBy(1.2);
@@ -1091,10 +1373,266 @@ window.MicroApp = window.MicroApp || {};
     }
 
     _commitPolygon() {
-      if (this.measurements.addPolygon(this.polyPoints)) {
+      const stats = this.polyPoints.length >= 3
+        ? ImageJ.computeRegionStats(this.sourceCtx.getImageData(0, 0, this.imgW, this.imgH), { type: 'polygon', points: this.polyPoints })
+        : null;
+      if (this.measurements.addPolygon(this.polyPoints, stats)) {
         this._renderMeasurementList();
       }
       this.polyPoints = [];
+    }
+
+    // ------------------------------------------------------------------------
+    // ImageJ Scientific Pipeline, Histogram, Threshold, Particles & Profile
+    // ------------------------------------------------------------------------
+    _renderIjFilterChips() {
+      const box = this.dom.ijFilterPipeline;
+      if (!this.ij.filters.length) {
+        box.innerHTML = '<span class="swatch-empty">尚未套用濾波步驟（原圖顯示）</span>';
+        return;
+      }
+      box.innerHTML = '';
+      this.ij.filters.forEach((key, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'pipe-chip';
+        chip.innerHTML = `<span>${idx + 1}. ${FILTER_LABELS[key] || key}</span><button title="移除">✕</button>`;
+        chip.querySelector('button').addEventListener('click', () => {
+          this.ij.filters.splice(idx, 1);
+          this.ij.dirty = true;
+          this._renderIjFilterChips();
+          this._refreshStaticPipeline();
+        });
+        box.appendChild(chip);
+      });
+    }
+
+    _refreshStaticPipeline() {
+      if (this.sourceMode === 'none') return;
+      this._syncSourceBuffer(0);
+      this.refreshIjHistogram();
+      if (this.ij.threshPreview) this.refreshIjThreshold();
+      if (this.ij.profileLine) this.refreshIjProfile();
+    }
+
+    _applyImageJPipeline() {
+      const hasFilters = this.ij.filters.length > 0;
+      const hasLut = this.ij.lut && this.ij.lut !== 'none';
+      const hasChannel = this.ij.channelMode && this.ij.channelMode !== 'composite';
+      if (!hasFilters && !hasLut && !hasChannel) return;
+
+      const w = this.imgW, h = this.imgH;
+      if (hasFilters || hasLut) {
+        const imgData = this.sourceCtx.getImageData(0, 0, w, h);
+        const bgRad = Number(this.dom.ijBgRadius.value) || 35;
+
+        for (const step of this.ij.filters) {
+          if (step === 'grayscale') ImageJ.applyGrayscale(imgData);
+          else if (step === 'invert') ImageJ.applyInvert(imgData);
+          else if (step === 'autocontrast') ImageJ.applyAutoContrast(imgData, 0.35);
+          else if (step === 'histeq') ImageJ.applyHistogramEq(imgData);
+          else if (step === 'subbg_light') ImageJ.applySubtractBackground(imgData, bgRad, true);
+          else if (step === 'subbg_dark') ImageJ.applySubtractBackground(imgData, bgRad, false);
+          else if (step === 'gaussian') ImageJ.applyGaussianBlur(imgData, 1.6);
+          else if (step === 'median') ImageJ.applyMedianFilter(imgData);
+          else if (step === 'sharpen') ImageJ.applySharpen(imgData);
+          else if (step === 'edges') ImageJ.applyFindEdges(imgData);
+        }
+
+        if (hasLut) {
+          ImageJ.applyLUT(imgData, this.ij.lut);
+        }
+        this.sourceCtx.putImageData(imgData, 0, 0);
+      }
+
+      if (hasChannel) {
+        ImageJ.applyChannelMode(this.sourceCtx, this.sourceCanvas, this.ij.channelMode);
+      }
+    }
+
+    refreshIjHistogram() {
+      if (this.sourceMode === 'none') return;
+      const imgData = this.sourceCtx.getImageData(0, 0, this.imgW, this.imgH);
+      const hist = ImageJ.computeHistogram(imgData);
+      this.ij.lastHist = hist;
+
+      ImageJ.drawHistogram(this.dom.ijHistCanvas, hist, null);
+      ImageJ.drawHistogram(this.dom.ijThreshHistCanvas, hist, {
+        min: this.ij.threshMin,
+        max: this.ij.threshMax
+      });
+
+      this.dom.ijHistMean.textContent = hist.mean.toFixed(1);
+      this.dom.ijHistStd.textContent = hist.stdDev.toFixed(1);
+      this.dom.ijHistMinMax.textContent = `${hist.min} / ${hist.max}`;
+
+      // Always compute true R/G/B channel means from pre-channel rawBufferCanvas
+      // so Split Channels / Quad views don't artificially halve RGB averages.
+      const chHist = (this.ij.channelMode !== 'composite' && this.rawBufferCanvas.width === this.imgW)
+        ? ImageJ.computeHistogram(this.rawBufferCtx.getImageData(0, 0, this.imgW, this.imgH))
+        : hist;
+      this.dom.ijChMeanR.textContent = chHist.meanR.toFixed(1);
+      this.dom.ijChMeanG.textContent = chHist.meanG.toFixed(1);
+      this.dom.ijChMeanB.textContent = chHist.meanB.toFixed(1);
+    }
+
+    refreshIjThreshold() {
+      if (this.sourceMode === 'none') return;
+      const imgData = this.sourceCtx.getImageData(0, 0, this.imgW, this.imgH);
+      const hist = ImageJ.computeHistogram(imgData);
+      this.ij.lastHist = hist;
+      ImageJ.drawHistogram(this.dom.ijThreshHistCanvas, hist, {
+        min: this.ij.threshMin,
+        max: this.ij.threshMax
+      });
+
+      const res = ImageJ.buildThresholdMask(
+        imgData,
+        this.ij.threshMin,
+        this.ij.threshMax,
+        this.ij.threshOverlayCanvas,
+        this.ij.threshStyle
+      );
+      this.ij.threshPct = res.percentage;
+      this.ij.threshCount = res.count;
+      this.dom.ijThreshPct.textContent = `${res.percentage.toFixed(2)}%`;
+      this.dom.ijThreshArea.textContent = this.calibration.isCalibrated()
+        ? this.calibration.formatArea(res.count, this.imgW)
+        : `${res.count.toLocaleString()} px²`;
+    }
+
+    runIjAnalyzeParticles() {
+      if (this.sourceMode === 'none') return this.toast('請先載入顯微影像或連接顯微鏡', 'error');
+      const imgData = this.sourceCtx.getImageData(0, 0, this.imgW, this.imgH);
+      const opts = {
+        minT: this.ij.threshMin,
+        maxT: this.ij.threshMax,
+        watershed: this.dom.chkIjWatershed.checked,
+        excludeEdges: this.dom.chkIjExcludeEdges.checked,
+        minAreaPx: Math.max(4, Number(this.dom.ijPartMinArea.value) || 60),
+        maxAreaPx: Math.max(20, Number(this.dom.ijPartMaxArea.value) || 50000),
+        minCirc: Math.max(0, Math.min(1, parseFloat(this.dom.ijPartMinCirc.value) || 0)),
+        maxCirc: Math.max(0, Math.min(1, parseFloat(this.dom.ijPartMaxCirc.value) || 1))
+      };
+
+      const t0 = performance.now();
+      const res = ImageJ.analyzeParticles(imgData, opts);
+      const elapsed = Math.round(performance.now() - t0);
+      this.ij.particles = res.particles;
+      this._renderIjParticles();
+      this.toast(`Analyze Particles 完成：偵測到 ${res.particles.length} 個粒子 (${elapsed} ms)`, 'success');
+    }
+
+    _renderIjParticles() {
+      const list = this.dom.ijParticleList;
+      const parts = this.ij.particles;
+      const n = parts.length;
+      this.dom.ijPartCount.textContent = n;
+
+      if (!n) {
+        this.dom.ijPartAvgArea.textContent = '—';
+        this.dom.ijPartAvgCirc.textContent = '—';
+        this.dom.ijPartTotalPct.textContent = '—';
+        this.dom.ijPartAvgFeret.textContent = '—';
+        list.innerHTML = '<div class="list-empty">尚無符合條件之粒子，請調整 Threshold 或面積/圓度範圍。</div>';
+        return;
+      }
+
+      const totalAreaPx = parts.reduce((s, p) => s + p.areaPx, 0);
+      const avgAreaPx = totalAreaPx / n;
+      const avgCirc = parts.reduce((s, p) => s + p.circularity, 0) / n;
+      const avgFeretPx = parts.reduce((s, p) => s + p.feretPx, 0) / n;
+      const pct = (totalAreaPx / Math.max(1, this.imgW * this.imgH)) * 100;
+
+      this.dom.ijPartAvgArea.textContent = this.calibration.formatArea(avgAreaPx, this.imgW);
+      this.dom.ijPartAvgCirc.textContent = avgCirc.toFixed(3);
+      this.dom.ijPartTotalPct.textContent = `${pct.toFixed(2)}%`;
+      this.dom.ijPartAvgFeret.textContent = this.calibration.formatLength(avgFeretPx, this.imgW);
+
+      list.innerHTML = '';
+      for (const p of parts.slice(0, 120)) {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.innerHTML = `
+          <div class="list-item-main">
+            <span class="list-item-title">#${p.id} 面積 ${this.calibration.formatArea(p.areaPx, this.imgW)} ｜ 圓度 ${p.circularity.toFixed(2)}</span>
+            <span class="list-item-sub">Feret: ${this.calibration.formatLength(p.feretPx, this.imgW)} ｜ AR: ${p.aspectRatio.toFixed(2)} ｜ Mean: ${p.meanGray.toFixed(1)}</span>
+          </div>
+        `;
+        list.appendChild(row);
+      }
+      if (parts.length > 120) {
+        const more = document.createElement('div');
+        more.className = 'list-empty';
+        more.textContent = `僅顯示前 120 筆（共 ${parts.length} 筆，請點「匯出 CSV」取得完整表格）`;
+        list.appendChild(more);
+      }
+    }
+
+    _exportIjParticlesCSV() {
+      if (!this.ij.particles.length) return this.toast('尚無粒子分析結果可匯出', 'error');
+      const umPerPx = this.calibration.getUmPerPx(this.imgW);
+      const headers = [
+        'ID', 'X(px)', 'Y(px)', 'Area(px^2)', 'Area(um^2)',
+        'Perim(px)', 'Circularity', 'AspectRatio', 'Feret(px)', 'Feret(um)',
+        'MeanGray', 'IntDen'
+      ];
+      const rows = [headers.join(',')];
+      for (const p of this.ij.particles) {
+        rows.push([
+          p.id,
+          p.cx.toFixed(1),
+          p.cy.toFixed(1),
+          p.areaPx.toFixed(1),
+          umPerPx ? (p.areaPx * umPerPx * umPerPx).toFixed(3) : '',
+          p.perimeterPx.toFixed(2),
+          p.circularity.toFixed(4),
+          p.aspectRatio.toFixed(3),
+          p.feretPx.toFixed(2),
+          umPerPx ? (p.feretPx * umPerPx).toFixed(3) : '',
+          p.meanGray.toFixed(2),
+          Math.round(p.intDen)
+        ].join(','));
+      }
+      const csv = '\uFEFF' + rows.join('\n');
+      this._downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `imagej_particles_${this._ts()}.csv`);
+    }
+
+    refreshIjProfile() {
+      const umPerPx = this.calibration.getUmPerPx(this.imgW);
+      if (this.sourceMode === 'none' || !this.ij.profileLine) {
+        ImageJ.drawProfileChart(this.dom.ijProfileCanvas, null, false, umPerPx);
+        this.dom.ijProfLen.textContent = '—';
+        this.dom.ijProfMean.textContent = '—';
+        this.dom.ijProfMinMax.textContent = '—';
+        return;
+      }
+      const imgData = this.sourceCtx.getImageData(0, 0, this.imgW, this.imgH);
+      const prof = ImageJ.sampleLineProfile(imgData, this.ij.profileLine.p1, this.ij.profileLine.p2);
+      this.ij.profileData = prof;
+      ImageJ.drawProfileChart(this.dom.ijProfileCanvas, prof, this.dom.chkIjProfileRgb.checked, umPerPx);
+      this.dom.ijProfLen.textContent = this.calibration.formatLength(prof.lengthPx, this.imgW);
+      this.dom.ijProfMean.textContent = prof.mean.toFixed(1);
+      this.dom.ijProfMinMax.textContent = `${Math.round(prof.min)} / ${Math.round(prof.max)}`;
+    }
+
+    _exportIjProfileCSV() {
+      const prof = this.ij.profileData;
+      if (!prof) return this.toast('請先繪製剖面線再匯出', 'error');
+      const umPerPx = this.calibration.getUmPerPx(this.imgW);
+      const headers = ['Distance(px)', 'Distance(um)', 'GrayIntensity', 'R', 'G', 'B'];
+      const rows = [headers.join(',')];
+      for (let i = 0; i < prof.gray.length; i++) {
+        rows.push([
+          prof.distPx[i].toFixed(2),
+          umPerPx ? (prof.distPx[i] * umPerPx).toFixed(3) : '',
+          prof.gray[i].toFixed(2),
+          prof.r[i],
+          prof.g[i],
+          prof.b[i]
+        ].join(','));
+      }
+      const csv = '\uFEFF' + rows.join('\n');
+      this._downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `imagej_plot_profile_${this._ts()}.csv`);
     }
 
     // ------------------------------------------------------------------------
@@ -1123,6 +1661,9 @@ window.MicroApp = window.MicroApp || {};
         this._updateCountStats();
         this._updateColorResultUI();
         this._renderTemplatePreview();
+        this._renderIjParticles();
+        if (this.ij.profileLine) this.refreshIjProfile();
+        if (this.ij.threshPreview) this.refreshIjThreshold();
         this.toast(`比例尺校正成功！(${this.calibration.getRatioLabel(this.imgW)})`, 'success');
       }
     }
@@ -1679,6 +2220,17 @@ window.MicroApp = window.MicroApp || {};
             this.runColorAnalysis();
           }
 
+          // Live ImageJ Histogram / Threshold / Plot Profile refresh (~4Hz)
+          if (!this.isFrozen && this.sourceMode !== 'image' && now - this.ij.lastLiveRefreshAt > 250) {
+            const ijPanelActive = document.getElementById('panel-imagej').classList.contains('active');
+            if (ijPanelActive || this.ij.threshPreview || this.ij.profileLine) {
+              this.ij.lastLiveRefreshAt = now;
+              if (this.ij.threshPreview) this.refreshIjThreshold();
+              else if (ijPanelActive) this.refreshIjHistogram();
+              if (this.ij.profileLine) this.refreshIjProfile();
+            }
+          }
+
           this._renderViewport();
         }
 
@@ -1731,9 +2283,17 @@ window.MicroApp = window.MicroApp || {};
       const targetW = rotated90 ? rawH : rawW;
       const targetH = rotated90 ? rawW : rawH;
 
+      const isStaticSource = this.isFrozen || this.sourceMode === 'image';
+      if (isStaticSource && !this.ij.dirty && this.sourceCanvas.width === targetW && this.sourceCanvas.height === targetH) {
+        if (this.needsFit) this._fitToViewport();
+        return;
+      }
+
       if (this.sourceCanvas.width !== targetW || this.sourceCanvas.height !== targetH) {
         this.sourceCanvas.width = targetW;
         this.sourceCanvas.height = targetH;
+        this.rawBufferCanvas.width = targetW;
+        this.rawBufferCanvas.height = targetH;
         this.imgW = targetW;
         this.imgH = targetH;
         this.dom.statusDims.textContent = `解析度: ${targetW} × ${targetH}`;
@@ -1741,29 +2301,39 @@ window.MicroApp = window.MicroApp || {};
         this.needsFit = true;
       }
 
-      const ctx = this.sourceCtx;
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, targetW, targetH);
+      const rctx = this.rawBufferCtx;
+      rctx.save();
+      rctx.setTransform(1, 0, 0, 1, 0, 0);
+      rctx.clearRect(0, 0, targetW, targetH);
 
       if (this.isFrozen) {
-        // Frozen buffer already had transforms applied when captured
-        ctx.drawImage(rawSource, 0, 0);
+        rctx.drawImage(rawSource, 0, 0);
       } else {
         const hasFilter =
           this.opt.brightness !== 100 ||
           this.opt.contrast !== 100 ||
           this.opt.saturation !== 100;
-        ctx.filter = hasFilter
+        rctx.filter = hasFilter
           ? `brightness(${this.opt.brightness}%) contrast(${this.opt.contrast}%) saturate(${this.opt.saturation}%)`
           : 'none';
 
-        ctx.translate(targetW / 2, targetH / 2);
-        if (this.opt.rotation) ctx.rotate((this.opt.rotation * Math.PI) / 180);
-        ctx.scale(this.opt.flipX ? -1 : 1, this.opt.flipY ? -1 : 1);
-        ctx.drawImage(rawSource, -rawW / 2, -rawH / 2, rawW, rawH);
+        rctx.translate(targetW / 2, targetH / 2);
+        if (this.opt.rotation) rctx.rotate((this.opt.rotation * Math.PI) / 180);
+        rctx.scale(this.opt.flipX ? -1 : 1, this.opt.flipY ? -1 : 1);
+        rctx.drawImage(rawSource, -rawW / 2, -rawH / 2, rawW, rawH);
       }
+      rctx.restore();
+
+      // Copy raw buffer into sourceCanvas and apply ImageJ filter/LUT/channel pipeline
+      const ctx = this.sourceCtx;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, targetW, targetH);
+      ctx.drawImage(this.rawBufferCanvas, 0, 0);
       ctx.restore();
+
+      this._applyImageJPipeline();
+      this.ij.dirty = false;
 
       if (this.needsFit) this._fitToViewport();
     }
@@ -1788,9 +2358,12 @@ window.MicroApp = window.MicroApp || {};
       // Overlays
       this._drawAnalysisOverlays(ctx, this.zoom);
 
-      // Scale bar
+      // Scale bar & LUT Calibration Bar
       if (this.opt.showScaleBar && this.calibration.isCalibrated()) {
         this.calibration.drawScaleBar(ctx, this.imgW, this.imgH, this.zoom);
+      }
+      if (this.ij.showLutBar && this.ij.lut && this.ij.lut !== 'none') {
+        ImageJ.drawLutColorBar(ctx, this.ij.lut, this.imgW, this.imgH);
       }
 
       ctx.restore();
@@ -1799,7 +2372,14 @@ window.MicroApp = window.MicroApp || {};
     _drawAnalysisOverlays(ctx, zoom) {
       const invZ = 1 / Math.sqrt(zoom);
 
-      // 1. Color Area Mask Overlay
+      // 1. ImageJ Threshold Overlay (Red or B&W)
+      if (this.ij.threshPreview && this.ij.threshOverlayCanvas.width === this.imgW) {
+        ctx.save();
+        ctx.drawImage(this.ij.threshOverlayCanvas, 0, 0);
+        ctx.restore();
+      }
+
+      // 1b. Color Area Mask Overlay
       if (this.colorSwatches.length > 0 && this.dom.chkColorShowMask.checked && this.colorMaskCanvas.width === this.imgW) {
         const opacity = Number(this.dom.maskOpacity.value) / 100;
         if (opacity > 0) {
@@ -1891,7 +2471,60 @@ window.MicroApp = window.MicroApp || {};
         ctx.restore();
       }
 
-      // 5. Draft shapes (Line / Rect / Circle / Polygon / Template / ROI)
+      // 4b. ImageJ Analyze Particles Outlines & Numbered Labels
+      if (this.ij.particles.length > 0 && this.dom.chkIjShowOutlines.checked) {
+        ctx.save();
+        const fontSize = Math.max(10, Math.round(11 * invZ));
+        ctx.font = `700 ${fontSize}px Consolas, sans-serif`;
+        for (const p of this.ij.particles) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.8 * invZ;
+          ctx.strokeRect(p.x, p.y, p.w, p.h);
+
+          // Centroid dot
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(p.cx, p.cy, 2.2 * invZ, 0, Math.PI * 2);
+          ctx.fill();
+
+          const lbl = `${p.id}`;
+          ctx.fillStyle = 'rgba(2, 132, 199, 0.9)';
+          const tw = ctx.measureText(lbl).width + 5 * invZ;
+          const th = fontSize + 3 * invZ;
+          ctx.fillRect(p.x, Math.max(0, p.y - th), tw, th);
+          ctx.fillStyle = '#fff';
+          ctx.textBaseline = 'top';
+          ctx.fillText(lbl, p.x + 2.5 * invZ, Math.max(0, p.y - th) + 1.5 * invZ);
+        }
+        ctx.restore();
+      }
+
+      // 4c. ImageJ Plot Profile Line
+      const activeProf = (this.isDragging && this.activeTool === 'profile' && this.dragStartImg && this.dragCurrImg)
+        ? { p1: this.dragStartImg, p2: this.dragCurrImg }
+        : this.ij.profileLine;
+      if (activeProf) {
+        ctx.save();
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2.4 * invZ;
+        ctx.setLineDash([7 * invZ, 4 * invZ]);
+        ctx.beginPath();
+        ctx.moveTo(activeProf.p1.x, activeProf.p1.y);
+        ctx.lineTo(activeProf.p2.x, activeProf.p2.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#facc15';
+        ctx.font = `700 ${Math.round(12 * invZ)}px Consolas, sans-serif`;
+        for (const [pt, tag] of [[activeProf.p1, 'A'], [activeProf.p2, 'B']]) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 4 * invZ, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillText(tag, pt.x + 6 * invZ, pt.y - 6 * invZ);
+        }
+        ctx.restore();
+      }
+
+      // 5. Draft shapes (Line / Rect / Circle / Polygon / Angle / Template / ROI)
       let draftMeasure = null;
       if (this.isDragging && this.dragStartImg && this.dragCurrImg) {
         const a = this.dragStartImg, b = this.dragCurrImg;
@@ -1921,6 +2554,13 @@ window.MicroApp = window.MicroApp || {};
         const pts = [...this.polyPoints];
         if (this.cursorImg) pts.push(this._clampImgPt(this.cursorImg));
         draftMeasure = { type: 'polygon', points: pts };
+      } else if (this.activeTool === 'angle' && this.anglePoints.length > 0) {
+        const cur = this.cursorImg ? this._clampImgPt(this.cursorImg) : null;
+        if (this.anglePoints.length === 1 && cur) {
+          draftMeasure = { type: 'angle', p1: this.anglePoints[0], vertex: cur, p3: null };
+        } else if (this.anglePoints.length === 2 && cur) {
+          draftMeasure = { type: 'angle', p1: this.anglePoints[0], vertex: this.anglePoints[1], p3: cur };
+        }
       }
 
       // 6. Measurements & Calibration Reference Line
@@ -1929,7 +2569,7 @@ window.MicroApp = window.MicroApp || {};
 
     _updateLoupe() {
       const loupe = this.dom.loupeCanvas;
-      const showTools = ['calibrate', 'line', 'rect', 'circle', 'polygon', 'eyedropper', 'template'];
+      const showTools = ['calibrate', 'line', 'rect', 'circle', 'polygon', 'angle', 'profile', 'eyedropper', 'template'];
       if (
         !this.opt.showLoupe ||
         this.sourceMode === 'none' ||

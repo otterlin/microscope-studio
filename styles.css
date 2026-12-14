@@ -513,9 +513,9 @@ html, body {
 
 /* Right Inspector */
 .inspector {
-  width: 370px;
-  min-width: 340px;
-  max-width: 400px;
+  width: 392px;
+  min-width: 356px;
+  max-width: 420px;
   background: var(--bg-panel);
   border-left: 1px solid var(--border);
   display: flex;
@@ -530,6 +530,9 @@ html, body {
   border-bottom: 1px solid var(--border);
   padding: 4px;
   gap: 3px;
+}
+.tab-bar-6 {
+  grid-template-columns: repeat(6, 1fr);
 }
 
 .tab-btn {
@@ -1101,6 +1104,93 @@ input[type="range"] {
   gap: 10px;
 }
 .scrubber { flex: 1; }
+
+/* ImageJ Sub-tabs, Charts & Filter Pipeline */
+.subtab-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 3px;
+}
+.subtab-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-sub);
+  padding: 5px 2px;
+  border-radius: 6px;
+  font-size: 11.2px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+.subtab-btn:hover { color: var(--text-main); }
+.subtab-btn.active {
+  background: var(--primary-soft);
+  color: #67e8f9;
+  box-shadow: inset 0 0 0 1px rgba(6, 182, 212, 0.45);
+}
+
+.ij-subpanel {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+.ij-subpanel.active { display: flex; }
+
+.chart-canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #080d16;
+}
+
+.pipeline-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 7px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  min-height: 36px;
+  align-items: center;
+}
+.pipe-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(6, 182, 212, 0.16);
+  border: 1px solid rgba(6, 182, 212, 0.4);
+  color: #a5f3fc;
+  font-size: 11px;
+  font-weight: 600;
+}
+.pipe-chip button {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 0;
+  font-size: 10.5px;
+}
+.pipe-chip button:hover { color: #fca5a5; }
+
+.channel-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ch-red.active { border-color: #f87171; color: #fca5a5; background: rgba(239, 68, 68, 0.18); }
+.ch-green.active { border-color: #4ade80; color: #86efac; background: rgba(34, 197, 94, 0.18); }
+.ch-blue.active { border-color: #60a5fa; color: #93c5fd; background: rgba(59, 130, 246, 0.18); }
 
 /* Toast */
 .toast-container {
