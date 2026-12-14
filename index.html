@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MicroScope Studio — 顯微影像量測、計數、色域分析與縮時攝影系統</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M6 18h8" />
+            <path d="M3 22h18" />
+            <path d="M14 22a7 7 0 1 0 0-14h-1" />
+            <path d="M9 14h2" />
+            <path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z" />
+            <path d="M12 6V3a1 1 0 0 0-1-1H9a1 1 0 0 0-1 1v3" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">MicroScope Studio</h1>
+          <span class="brand-sub">顯微影像量測與分析系統</span>
+        </div>
+      </div>
+
+      <div class="source-controls">
+        <div class="control-group">
+          <label class="sr-only" for="cameraSelect">選擇鏡頭</label>
+          <select id="cameraSelect" class="select-input" title="選擇 Webcam / USB 顯微鏡">
+            <option value="">偵測鏡頭中...</option>
+          </select>
+          <button id="btnRefreshCameras" class="btn btn-icon" title="重新掃描攝影機裝置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+              <path d="M16 16h5v5" />
+            </svg>
+          </button>
+        </div>
+
+        <select id="resolutionSelect" class="select-input select-sm" title="影像解析度">
+          <option value="auto">自動最高解析度</option>
+          <option value="1920x1080">1920 × 1080 (FHD)</option>
+          <option value="1280x720" selected>1280 × 720 (HD)</option>
+          <option value="800x600">800 × 600</option>
+          <option value="640x480">640 × 480 (VGA)</option>
+        </select>
+
+        <button id="btnToggleCamera" class="btn btn-primary">
+          <span class="dot"></span>
+          <span id="cameraBtnText">連接顯微鏡</span>
+        </button>
+
+        <button id="btnFreeze" class="btn btn-secondary" disabled title="凍結目前畫面以便精準量測與分析">
+          凍結畫面
+        </button>
+
+        <div class="divider-v"></div>
+
+        <label class="btn btn-secondary" for="imageFileInput" title="載入本機顯微照片進行分析">
+          載入圖片
+          <input type="file" id="imageFileInput" accept="image/*" hidden />
+        </label>
+
+        <div class="control-group">
+          <select id="demoSlideSelect" class="select-input select-sm" title="選擇模擬顯微樣本">
+            <option value="micrometer">模擬：測微尺+酵母</option>
+            <option value="algae">模擬：微藻與葉綠素</option>
+            <option value="stained">模擬：染色組織孢子</option>
+          </select>
+          <button id="btnDemoMode" class="btn btn-accent-outline" title="啟動內建顯微鏡模擬器（無需接實體鏡頭即可測試）">
+            模擬樣本
+          </button>
+        </div>
+
+        <div class="divider-v"></div>
+
+        <button id="btnSnapshot" class="btn btn-emerald" title="儲存目前顯微畫面（可含比例尺與標註）">
+          拍照存檔
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Left Tool Rail -->
+      <aside class="tool-rail" aria-label="繪圖與量測工具">
+        <div class="tool-group">
+          <span class="tool-group-label">檢視</span>
+          <button class="tool-btn active" data-tool="pan" title="檢視 / 平移畫面 (V)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20" />
+            </svg>
+            <span>平移</span>
+          </button>
+        </div>
+
+        <div class="tool-group">
+          <span class="tool-group-label">校正</span>
+          <button class="tool-btn" data-tool="calibrate" title="繪製顯微比例尺校正線 (C)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z" />
+              <path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2" />
+            </svg>
+            <span>比例尺</span>
+          </button>
+        </div>
+
+        <div class="tool-group">
+          <span class="tool-group-label">量測</span>
+          <button class="tool-btn" data-tool="line" title="直線長度量測 (L)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 20 20 4" />
+              <circle cx="4" cy="20" r="2" />
+              <circle cx="20" cy="4" r="2" />
+            </svg>
+            <span>直線</span>
+          </button>
+          <button class="tool-btn" data-tool="rect" title="矩形寬高與面積量測 (R)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="5" width="18" height="14" rx="1" />
+            </svg>
+            <span>矩形</span>
+          </button>
+          <button class="tool-btn" data-tool="circle" title="圓形直徑與面積量測 (O)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3 12h18" stroke-dasharray="2 2" />
+            </svg>
+            <span>圓形</span>
+          </button>
+          <button class="tool-btn" data-tool="polygon" title="多邊形面積與周長（點擊頂點、雙擊完成） (P)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="12 2 21 9 17 21 6 19 3 10" />
+            </svg>
+            <span>多邊形</span>
+          </button>
+        </div>
+
+        <div class="tool-group">
+          <span class="tool-group-label">辨識</span>
+          <button class="tool-btn" data-tool="template" title="框選範本物體以自動計數相似物體 (T)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="8" height="8" rx="1" />
+              <rect x="13" y="13" width="8" height="8" rx="1" stroke-dasharray="2 2" />
+              <path d="M15 5h4v4M5 15v4h4" />
+            </svg>
+            <span>框選計數</span>
+          </button>
+          <button class="tool-btn" data-tool="eyedropper" title="吸管取色：挑選畫面顏色計算面積比例 (I)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m2 22 1-1h3l9-9" />
+              <path d="M3 21v-3l9-9" />
+              <path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z" />
+            </svg>
+            <span>吸管取色</span>
+          </button>
+          <button class="tool-btn" data-tool="roi" title="框選分析區域 ROI（限定色域分析與計數範圍）">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" />
+              <rect x="8" y="8" width="8" height="8" stroke-dasharray="2 2" />
+            </svg>
+            <span>分析ROI</span>
+          </button>
+        </div>
+
+        <div class="tool-spacer"></div>
+
+        <div class="tool-group">
+          <button id="btnZoomIn" class="tool-btn tool-btn-sm" title="放大檢視 (+)">＋</button>
+          <button id="btnZoomFit" class="tool-btn tool-btn-sm" title="符合視窗大小">1:1</button>
+          <button id="btnZoomOut" class="tool-btn tool-btn-sm" title="縮小檢視 (-)">－</button>
+        </div>
+      </aside>
+
+      <!-- Center Microscope Viewport -->
+      <section class="viewport-section">
+        <div class="viewport-hud-top">
+          <div class="hud-pills">
+            <span id="badgeSource" class="badge badge-muted">未連接訊號源</span>
+            <span id="badgeCalibration" class="badge badge-warn">未校正比例尺</span>
+            <span id="badgeFrozen" class="badge badge-info hidden">畫面已凍結</span>
+            <span id="badgeTimelapse" class="badge badge-danger hidden">● 縮時錄製中</span>
+          </div>
+          <div class="hud-hint" id="toolHint">
+            請點選上方「連接顯微鏡」、「載入圖片」或「模擬樣本」開始使用
+          </div>
+        </div>
+
+        <div id="viewportContainer" class="viewport-container">
+          <!-- Hidden source video -->
+          <video id="videoEl" autoplay playsinline muted class="hidden"></video>
+
+          <!-- Interactive display canvas -->
+          <canvas id="mainCanvas"></canvas>
+
+          <!-- Precision Magnifier Loupe -->
+          <canvas id="loupeCanvas" width="140" height="140" class="loupe hidden"></canvas>
+
+          <!-- Welcome / Empty state overlay -->
+          <div id="emptyOverlay" class="empty-overlay">
+            <div class="empty-card">
+              <div class="empty-icon">🔬</div>
+              <h2>歡迎使用 MicroScope Studio</h2>
+              <p>連接 USB 數位顯微鏡、載入顯微照片，或啟動內建模擬樣本，即可進行比例尺校正、物體大小量測、縮時攝影、相似物體自動計數與顏色面積比例分析。</p>
+              <div class="empty-actions">
+                <button id="btnEmptyConnect" class="btn btn-primary">連接 USB 顯微鏡 / Webcam</button>
+                <button id="btnEmptyDemo" class="btn btn-emerald">啟動模擬顯微鏡體驗</button>
+                <label class="btn btn-secondary" for="imageFileInput">載入本機顯微圖片</label>
+              </div>
+              <p class="empty-note">提示：若使用實體 USB 顯微鏡，請以本機伺服器（執行 <code>start.bat</code> 或 HTTPS）開啟網頁以取得瀏覽器攝影機權限。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Status Bar -->
+        <footer class="statusbar">
+          <div class="status-left">
+            <span id="statusDims">解析度: —</span>
+            <span class="sep">|</span>
+            <span id="statusCursor">座標: (—, —)</span>
+            <span class="sep">|</span>
+            <span id="statusPixel" class="pixel-info">
+              <span id="statusSwatch" class="mini-swatch"></span>
+              <span id="statusColorText">RGB: —</span>
+            </span>
+          </div>
+          <div class="status-right">
+            <span id="statusZoom">縮放: 100%</span>
+            <span class="sep">|</span>
+            <span id="statusFps">FPS: —</span>
+          </div>
+        </footer>
+      </section>
+
+      <!-- Right Inspector Panel -->
+      <aside class="inspector">
+        <nav class="tab-bar" role="tablist">
+          <button class="tab-btn active" data-tab="measure" role="tab">比例量測</button>
+          <button class="tab-btn" data-tab="count" role="tab">物體計數</button>
+          <button class="tab-btn" data-tab="color" role="tab">色域面積</button>
+          <button class="tab-btn" data-tab="timelapse" role="tab">縮時攝影</button>
+          <button class="tab-btn" data-tab="image" role="tab">影像設定</button>
+        </nav>
+
+        <div class="tab-panels">
+          <!-- TAB 1: Calibration & Measurement -->
+          <section id="panel-measure" class="tab-panel active">
+            <div class="card">
+              <div class="card-header">
+                <h3>1. 顯微比例尺校正</h3>
+                <button id="btnStartCalibrate" class="btn btn-xs btn-primary">拉線校正</button>
+              </div>
+              <p class="help-text">放置載物台測微尺，點選「拉線校正」後在畫面上沿已知刻度拖曳，再輸入實際物理長度。</p>
+
+              <div class="form-row">
+                <label for="presetSelect">物鏡預設組</label>
+                <div class="inline-group">
+                  <select id="presetSelect" class="select-input select-sm"></select>
+                  <button id="btnDeletePreset" class="btn btn-xs btn-ghost" title="刪除選取的物鏡預設">✕</button>
+                </div>
+              </div>
+
+              <div id="calibrationBox" class="calibration-form">
+                <div class="form-grid-2">
+                  <div class="form-field">
+                    <label>量測像素 (px)</label>
+                    <input id="calPixels" type="number" step="0.1" min="1" placeholder="在畫面拉線" class="text-input" />
+                  </div>
+                  <div class="form-field">
+                    <label>實際長度</label>
+                    <div class="inline-group">
+                      <input id="calRealLength" type="number" step="0.01" min="0.001" value="100" class="text-input" />
+                      <select id="calUnit" class="select-input select-sm">
+                        <option value="um" selected>μm</option>
+                        <option value="mm">mm</option>
+                        <option value="nm">nm</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <label for="calPresetName">儲存物鏡名稱</label>
+                  <input id="calPresetName" type="text" placeholder="例如：10x 物鏡" value="10x 物鏡" class="text-input" />
+                </div>
+                <div class="btn-row">
+                  <button id="btnApplyCalibration" class="btn btn-sm btn-emerald full">套用並儲存校正</button>
+                </div>
+              </div>
+
+              <div class="metric-strip">
+                <div class="metric-item">
+                  <span class="metric-label">目前比例</span>
+                  <strong id="calRatioText" class="metric-val">未校正</strong>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">顯示比例尺</span>
+                  <label class="switch">
+                    <input type="checkbox" id="chkShowScaleBar" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>2. 放大物體大小量測</h3>
+                <div class="inline-group">
+                  <button id="btnExportMeasurements" class="btn btn-xs btn-secondary">匯出 CSV</button>
+                  <button id="btnClearMeasurements" class="btn btn-xs btn-danger-ghost">清除</button>
+                </div>
+              </div>
+
+              <div class="quick-tools-grid">
+                <button class="chip-btn" data-tool-shortcut="line">📏 直線長度</button>
+                <button class="chip-btn" data-tool-shortcut="rect">▭ 矩形面積</button>
+                <button class="chip-btn" data-tool-shortcut="circle">◯ 圓形直徑</button>
+                <button class="chip-btn" data-tool-shortcut="polygon">⬠ 多邊形</button>
+              </div>
+
+              <div id="measureStats" class="stats-grid hidden">
+                <div class="stat-box">
+                  <span>筆數</span>
+                  <strong id="statMCount">0</strong>
+                </div>
+                <div class="stat-box">
+                  <span>平均大小</span>
+                  <strong id="statMMean">—</strong>
+                </div>
+                <div class="stat-box">
+                  <span>最大 / 最小</span>
+                  <strong id="statMMinMax">—</strong>
+                </div>
+              </div>
+
+              <div id="measurementList" class="list-container">
+                <div class="list-empty">尚無量測紀錄，請選擇左側量測工具在畫面上拖曳繪製。</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 2: Similar Object Counting -->
+          <section id="panel-count" class="tab-panel">
+            <div class="card">
+              <div class="card-header">
+                <h3>相似物體框選計數</h3>
+                <button id="btnPickTemplate" class="btn btn-xs btn-primary">框選範本物體</button>
+              </div>
+              <p class="help-text">在畫面上拖曳框選<strong>一個目標物體</strong>作為範本，系統會自動搜尋、框列並計數畫面中所有相似物體。</p>
+
+              <div class="template-preview-row">
+                <div class="template-thumb-wrap">
+                  <canvas id="templateCanvas" width="84" height="84"></canvas>
+                  <span id="templatePlaceholder">尚未框選</span>
+                </div>
+                <div class="template-meta">
+                  <div><strong>範本尺寸：</strong><span id="templateDims">—</span></div>
+                  <div><strong>範本實際大小：</strong><span id="templateRealSize">—</span></div>
+                  <div class="form-field compact">
+                    <label for="countMethod">比對演算法</label>
+                    <select id="countMethod" class="select-input select-sm">
+                      <option value="feature" selected>特徵斑點比對 (抗旋轉・適合細胞微粒)</option>
+                      <option value="ncc">影像模板匹配 (NCC・適合固定形狀)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-header">
+                  <label for="countSimilarity">相似度門檻</label>
+                  <span id="countSimilarityVal">72%</span>
+                </div>
+                <input id="countSimilarity" type="range" min="35" max="96" value="72" />
+              </div>
+
+              <div class="slider-group" id="sizeTolGroup">
+                <div class="slider-header">
+                  <label for="countSizeTol">尺寸容許誤差</label>
+                  <span id="countSizeTolVal">±55%</span>
+                </div>
+                <input id="countSizeTol" type="range" min="15" max="150" value="55" />
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-header">
+                  <label for="countMinDist">最小間距比例 (避免重複框選)</label>
+                  <span id="countMinDistVal">65%</span>
+                </div>
+                <input id="countMinDist" type="range" min="25" max="130" value="65" />
+              </div>
+
+              <div class="check-row">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="chkCountUseROI" />
+                  <span>僅在 ROI 分析區域內計數</span>
+                </label>
+                <label class="checkbox-label">
+                  <input type="checkbox" id="chkShowCountBoxes" checked />
+                  <span>顯示框線與編號</span>
+                </label>
+              </div>
+
+              <div class="btn-row">
+                <button id="btnRunCount" class="btn btn-sm btn-emerald full" disabled>執行相似物體計數</button>
+                <button id="btnClearCount" class="btn btn-sm btn-danger-ghost">清除</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>計數統計結果</h3>
+                <button id="btnExportCount" class="btn btn-xs btn-secondary">匯出 CSV</button>
+              </div>
+
+              <div class="big-stat-banner">
+                <div class="big-stat-main">
+                  <span class="big-stat-label">偵測相似物體總數</span>
+                  <strong id="countTotalValue" class="big-stat-num">0</strong>
+                  <span class="big-stat-unit">個</span>
+                </div>
+                <div class="big-stat-sub">
+                  <div>平均直徑：<strong id="countAvgDiam">—</strong></div>
+                  <div>物體密度：<strong id="countDensity">—</strong></div>
+                </div>
+              </div>
+
+              <div class="tip-box">
+                💡 <strong>手動微調：</strong>在「框選計數」模式中，<kbd>Alt+左鍵</kbd> 可手動補點新增漏計物體，<kbd>右鍵</kbd> 點擊方框可移除誤判。
+              </div>
+
+              <div id="countList" class="list-container list-compact">
+                <div class="list-empty">尚未執行物體計數。</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 3: Selected Color Area Ratio -->
+          <section id="panel-color" class="tab-panel">
+            <div class="card">
+              <div class="card-header">
+                <h3>挑選顏色面積比例分析</h3>
+                <button id="btnPickColor" class="btn btn-xs btn-primary">吸管取色</button>
+              </div>
+              <p class="help-text">使用「吸管取色」點擊畫面上的目標顏色（可加入多組相近色樣本），即時計算該顏色在畫面或指定區域中的面積比例。</p>
+
+              <div class="color-picker-bar">
+                <div class="inline-group">
+                  <input type="color" id="manualColorInput" value="#2ecc71" class="color-input" title="手動選擇顏色" />
+                  <button id="btnAddManualColor" class="btn btn-xs btn-secondary">+ 加入此色</button>
+                </div>
+                <div class="inline-group">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="chkMultiColor" checked />
+                    <span>累加多取樣色</span>
+                  </label>
+                  <button id="btnClearColors" class="btn btn-xs btn-danger-ghost">清空色樣</button>
+                </div>
+              </div>
+
+              <div id="colorSwatches" class="swatch-list">
+                <div class="swatch-empty">尚未挑選顏色，請點「吸管取色」點擊顯微畫面</div>
+              </div>
+
+              <div class="form-row">
+                <label for="colorSpaceMode">比對模式</label>
+                <select id="colorSpaceMode" class="select-input select-sm">
+                  <option value="hsv" selected>HSV 色彩空間（抗顯微照明明暗不均）</option>
+                  <option value="lab">CIE Lab ΔE（人眼視覺色差）</option>
+                </select>
+              </div>
+
+              <!-- HSV Sliders -->
+              <div id="hsvSliders">
+                <div class="slider-group">
+                  <div class="slider-header">
+                    <label for="tolHue">色相容許度 (Hue ±°)</label>
+                    <span id="tolHueVal">±18°</span>
+                  </div>
+                  <input id="tolHue" type="range" min="2" max="90" value="18" />
+                </div>
+                <div class="slider-group">
+                  <div class="slider-header">
+                    <label for="tolSat">飽和度容許度 (Sat ±%)</label>
+                    <span id="tolSatVal">±35%</span>
+                  </div>
+                  <input id="tolSat" type="range" min="5" max="100" value="35" />
+                </div>
+                <div class="slider-group">
+                  <div class="slider-header">
+                    <label for="tolVal">明度容許度 (Brightness ±%)</label>
+                    <span id="tolValVal">±40%</span>
+                  </div>
+                  <input id="tolVal" type="range" min="5" max="100" value="40" />
+                </div>
+              </div>
+
+              <!-- Lab Slider -->
+              <div id="labSliders" class="hidden">
+                <div class="slider-group">
+                  <div class="slider-header">
+                    <label for="tolDeltaE">色差容許值 (ΔE)</label>
+                    <span id="tolDeltaEVal">22</span>
+                  </div>
+                  <input id="tolDeltaE" type="range" min="3" max="80" value="22" />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <label for="colorRoiMode">分析範圍</label>
+                <select id="colorRoiMode" class="select-input select-sm">
+                  <option value="full" selected>全畫面 (100%)</option>
+                  <option value="circle">圓形顯微視野 (自動內切圓)</option>
+                  <option value="custom">自訂 ROI 框選區域</option>
+                </select>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label>遮罩標示色</label>
+                  <select id="maskOverlayStyle" class="select-input select-sm">
+                    <option value="magenta" selected>螢光洋紅</option>
+                    <option value="cyan">青藍色</option>
+                    <option value="lime">螢光綠</option>
+                    <option value="yellow">亮黃色</option>
+                    <option value="binary">黑白二值化預覽</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>遮罩透明度 <span id="maskOpacityVal">55%</span></label>
+                  <input id="maskOpacity" type="range" min="0" max="100" value="55" />
+                </div>
+              </div>
+
+              <div class="check-row">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="chkColorShowMask" checked />
+                  <span>畫面疊加色域遮罩</span>
+                </label>
+                <label class="checkbox-label">
+                  <input type="checkbox" id="chkColorLive" checked />
+                  <span>即時動態計算</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>色域面積計算結果</h3>
+                <div class="inline-group">
+                  <button id="btnLogColorResult" class="btn btn-xs btn-emerald">紀錄數據</button>
+                  <button id="btnExportColorLog" class="btn btn-xs btn-secondary">匯出 CSV</button>
+                </div>
+              </div>
+
+              <div class="big-stat-banner color-banner">
+                <div class="big-stat-main">
+                  <span class="big-stat-label">挑選顏色面積佔比</span>
+                  <strong id="colorPercentValue" class="big-stat-num">0.00</strong>
+                  <span class="big-stat-unit">%</span>
+                </div>
+                <div class="progress-track">
+                  <div id="colorPercentBar" class="progress-fill" style="width: 0%"></div>
+                </div>
+                <div class="big-stat-sub">
+                  <div>符合像素：<strong id="colorPixelCount">0 / 0 px</strong></div>
+                  <div>實際面積：<strong id="colorPhysicalArea">請先校正比例尺</strong></div>
+                </div>
+              </div>
+
+              <div id="colorHistoryList" class="list-container list-compact">
+                <div class="list-empty">點選「紀錄數據」可追蹤不同樣本或時間點的色域比例變化。</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 4: Time-Lapse Photography -->
+          <section id="panel-timelapse" class="tab-panel">
+            <div class="card">
+              <div class="card-header">
+                <h3>縮時攝影時間設定</h3>
+                <span id="tlStatusTag" class="badge badge-muted">待機中</span>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label for="tlInterval">拍攝間隔</label>
+                  <div class="inline-group">
+                    <input id="tlInterval" type="number" min="0.2" step="0.1" value="1" class="text-input" />
+                    <select id="tlIntervalUnit" class="select-input select-sm">
+                      <option value="1" selected>秒</option>
+                      <option value="60">分鐘</option>
+                      <option value="3600">小時</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-field">
+                  <label for="tlStopMode">停止條件</label>
+                  <select id="tlStopMode" class="select-input select-sm">
+                    <option value="duration" selected>指定總拍攝時長</option>
+                    <option value="frames">指定總拍攝張數</option>
+                    <option value="manual">持續拍攝直到手動停止</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-grid-2" id="tlDurationRow">
+                <div class="form-field">
+                  <label for="tlDuration">總拍攝時長</label>
+                  <div class="inline-group">
+                    <input id="tlDuration" type="number" min="1" step="1" value="30" class="text-input" />
+                    <select id="tlDurationUnit" class="select-input select-sm">
+                      <option value="1" selected>秒</option>
+                      <option value="60">分鐘</option>
+                      <option value="3600">小時</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-field">
+                  <label for="tlFps">輸出影片幀率 (FPS)</label>
+                  <select id="tlFps" class="select-input select-sm">
+                    <option value="5">5 FPS</option>
+                    <option value="10">10 FPS</option>
+                    <option value="15" selected>15 FPS</option>
+                    <option value="24">24 FPS</option>
+                    <option value="30">30 FPS</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-grid-2 hidden" id="tlFramesRow">
+                <div class="form-field">
+                  <label for="tlMaxFrames">目標總張數</label>
+                  <input id="tlMaxFrames" type="number" min="2" max="3600" value="60" class="text-input" />
+                </div>
+                <div class="form-field">
+                  <label for="tlFpsAlt">輸出影片幀率 (FPS)</label>
+                  <select id="tlFpsAlt" class="select-input select-sm">
+                    <option value="5">5 FPS</option>
+                    <option value="10">10 FPS</option>
+                    <option value="15" selected>15 FPS</option>
+                    <option value="24">24 FPS</option>
+                    <option value="30">30 FPS</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="tl-summary-box">
+                <div><span>預估拍攝張數：</span><strong id="tlEstFrames">31 張</strong></div>
+                <div><span>輸出影片長度：</span><strong id="tlEstVideo">2.1 秒</strong></div>
+                <div><span>時間濃縮倍率：</span><strong id="tlSpeedup">15×</strong></div>
+              </div>
+
+              <div class="check-row">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="tlBurnTimestamp" checked />
+                  <span>影格壓印時間戳記</span>
+                </label>
+                <label class="checkbox-label">
+                  <input type="checkbox" id="tlBurnScaleBar" checked />
+                  <span>影格壓印比例尺</span>
+                </label>
+                <label class="checkbox-label">
+                  <input type="checkbox" id="tlBurnOverlays" />
+                  <span>含色域遮罩與量測標註</span>
+                </label>
+              </div>
+
+              <div class="btn-row">
+                <button id="btnTlStart" class="btn btn-sm btn-primary full">▶ 開始縮時攝影</button>
+                <button id="btnTlPause" class="btn btn-sm btn-secondary hidden">暫停</button>
+                <button id="btnTlStop" class="btn btn-sm btn-danger hidden">■ 停止</button>
+              </div>
+
+              <!-- Live Progress -->
+              <div id="tlProgressBox" class="tl-progress-box hidden">
+                <div class="tl-progress-top">
+                  <span id="tlProgressText">已拍攝 0 張</span>
+                  <span id="tlCountdownText">下次拍攝: —</span>
+                </div>
+                <div class="progress-track">
+                  <div id="tlProgressBar" class="progress-fill" style="width: 0%"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>已擷取縮時影格 (<span id="tlCountBadge">0</span>)</h3>
+                <button id="btnTlClear" class="btn btn-xs btn-danger-ghost">清空</button>
+              </div>
+
+              <div class="btn-row">
+                <button id="btnTlPreview" class="btn btn-sm btn-secondary full" disabled>▶ 預覽播放</button>
+                <button id="btnTlExportVideo" class="btn btn-sm btn-emerald full" disabled>匯出影片 (.webm)</button>
+              </div>
+
+              <div id="tlExportStatus" class="help-text hidden"></div>
+
+              <div id="tlFilmstrip" class="filmstrip">
+                <div class="list-empty">尚未擷取縮時影格。</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 5: Image & Optics Settings -->
+          <section id="panel-image" class="tab-panel">
+            <div class="card">
+              <div class="card-header">
+                <h3>光學方向與顯微影像調整</h3>
+                <button id="btnResetImageSettings" class="btn btn-xs btn-ghost">重設</button>
+              </div>
+
+              <div class="quick-tools-grid">
+                <button id="btnFlipX" class="chip-btn">⇄ 水平鏡像</button>
+                <button id="btnFlipY" class="chip-btn">⇅ 垂直鏡像</button>
+                <button id="btnRotate90" class="chip-btn">↻ 旋轉 90°</button>
+                <button id="btnToggleGrid" class="chip-btn">⊞ 十字網格</button>
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-header">
+                  <label for="imgBrightness">亮度 (Brightness)</label>
+                  <span id="imgBrightnessVal">100%</span>
+                </div>
+                <input id="imgBrightness" type="range" min="30" max="200" value="100" />
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-header">
+                  <label for="imgContrast">對比度 (Contrast)</label>
+                  <span id="imgContrastVal">100%</span>
+                </div>
+                <input id="imgContrast" type="range" min="30" max="220" value="100" />
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-header">
+                  <label for="imgSaturation">飽和度 (Saturation)</label>
+                  <span id="imgSaturationVal">100%</span>
+                </div>
+                <input id="imgSaturation" type="range" min="0" max="220" value="100" />
+              </div>
+
+              <div class="check-row">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="chkShowLoupe" checked />
+                  <span>繪圖與取色時顯示精密放大鏡</span>
+                </label>
+                <label class="checkbox-label">
+                  <input type="checkbox" id="chkSnapshotOverlays" checked />
+                  <span>拍照存檔時包含比例尺與量測標註</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>快速操作指引</h3>
+              </div>
+              <ul class="guide-list">
+                <li><strong>滾輪縮放：</strong>在顯微畫面上滾動滑鼠滾輪可局部放大檢視，按住中鍵或切換「平移」可拖曳。</li>
+                <li><strong>比例尺校正：</strong>先放置測微尺，點「比例尺」工具拖曳已知長度，輸入實長儲存後，所有量測、物體直徑與色域面積均自動換算為 μm / mm。</li>
+                <li><strong>相似物體計數：</strong>選擇「框選計數」拖曳框住一個目標細胞或微粒，即可自動尋找並標號相似物體。</li>
+                <li><strong>色域面積比例：</strong>選擇「吸管取色」點選目標顏色，若顯微視野為圓形，請切換分析範圍為「圓形顯微視野」以排除黑邊。</li>
+              </ul>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Time-Lapse Playback Modal -->
+  <div id="tlPlayerModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="tlModalTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="tlModalTitle">縮時攝影預覽播放</h3>
+        <button id="btnCloseTlModal" class="btn btn-icon">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="player-stage">
+          <img id="tlPlayerImg" alt="縮時影格預覽" />
+        </div>
+        <div class="player-controls">
+          <button id="btnPlayerPlayPause" class="btn btn-sm btn-primary">⏸ 暫停</button>
+          <input id="tlPlayerScrubber" type="range" min="0" max="0" value="0" class="scrubber" />
+          <span id="tlPlayerFrameLabel" class="mono">1 / 1</span>
+          <label class="inline-group compact">
+            <span>FPS</span>
+            <input id="tlPlayerFps" type="number" min="1" max="60" value="15" class="text-input input-xs" />
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnPlayerDownloadFrame" class="btn btn-sm btn-secondary">下載目前影格 (PNG)</button>
+        <button id="btnPlayerExportVideo" class="btn btn-sm btn-emerald">匯出完整縮時影片 (.webm)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- Scripts (no ES module CORS restrictions, works on both localhost and file://) -->
+  <script src="js/calibration.js"></script>
+  <script src="js/simulator.js"></script>
+  <script src="js/measurement.js"></script>
+  <script src="js/vision.js"></script>
+  <script src="js/timelapse.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
